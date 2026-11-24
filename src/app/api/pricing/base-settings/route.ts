@@ -36,8 +36,13 @@ export async function GET(request: Request) {
   if (loaded.error) return loaded.error
   if (!roomId) return NextResponse.json({ error: 'room_id は必須です' }, { status: 400 })
 
-  const { token } = await resolveBeds24Token(loaded.supabase, loaded.user.id, loaded.facility, 'read')
-  if (!token) return NextResponse.json({ error: 'Beds24のトークンが設定されていません' }, { status: 400 })
+  const { token, error: readTokenError } = await resolveBeds24Token(loaded.supabase, loaded.user.id, loaded.facility, 'read')
+  if (!token) {
+    return NextResponse.json(
+      { error: readTokenError ?? 'Beds24のトークンが設定されていません' },
+      { status: 400 },
+    )
+  }
 
   try {
     const settings = await getBaseSettings(token, loaded.facility.beds24_property_id!, roomId)
@@ -82,8 +87,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'チェックインまでの日数（最長）は最短以上にしてください' }, { status: 400 })
   }
 
-  const { token, source } = await resolveBeds24Token(loaded.supabase, loaded.user.id, loaded.facility, 'write')
-  if (!token) return NextResponse.json({ error: 'Beds24のトークンが設定されていません' }, { status: 400 })
+  const { token, source, error: tokenError } = await resolveBeds24Token(loaded.supabase, loaded.user.id, loaded.facility, 'write')
+  if (!token) {
+    return NextResponse.json(
+      { error: tokenError ?? 'Beds24のトークンが設定されていません' },
+      { status: 400 },
+    )
+  }
   if (source !== 'refresh') {
     return NextResponse.json({
       error: '基本設定の反映には書き込み権限が必要です。設定 → サイトコントローラー連携で、write:inventory スコープを含む invite code から「Refresh Token」を設定してください。',

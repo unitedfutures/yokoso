@@ -29,8 +29,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'この操作を行う権限がありません' }, { status: 403 })
   }
 
-  const { token } = await resolveBeds24Token(supabase, user.id, facility, 'read')
-  if (!token) return NextResponse.json({ error: 'Beds24のトークンが設定されていません' }, { status: 400 })
+  const { token, error: tokenError } = await resolveBeds24Token(supabase, user.id, facility, 'read')
+  if (!token) return NextResponse.json({ error: tokenError ?? 'Beds24のトークンが設定されていません' }, { status: 400 })
 
   try {
     const days = await getRoomCalendar(token, roomId, start, end)

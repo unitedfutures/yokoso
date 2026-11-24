@@ -20,23 +20,33 @@ type Beds24AccountRow = {
 async function getBeds24AccessTokenFromAccount(
   supabase: SupabaseClient,
   account: Beds24AccountRow
-): Promise<string | null> {
-  if (!account.refresh_token) return null
+): Promise<{ token: string | null; error?: string }> {
+  if (!account.refresh_token) return { token: null }
 
   const now = Date.now()
   const exp = account.access_token_expires_at ? new Date(account.access_token_expires_at).getTime() : 0
   // 60秒のバッファを持たせて有効性を判定
   if (account.access_token && exp > now + 60_000) {
-    return account.access_token
+    return { token: account.access_token }
   }
 
-  const { token, expiresIn } = await beds24RefreshAccessToken(account.refresh_token)
-  const expiresAt = new Date(now + expiresIn * 1000).toISOString()
-  await supabase
-    .from('ota_accounts')
-    .update({ access_token: token, access_token_expires_at: expiresAt })
-    .eq('id', account.id)
-  return token
+  // Beds24のRefresh Tokenは、長期間使わないと無効になることがある。
+  // ここで例外を投げると呼び出し側が汎用エラーになるため、理由を返す。
+  try {
+    const { token, expiresIn } = await beds24RefreshAccessToken(account.refresh_token)
+    const expiresAt = new Date(now + expiresIn * 1000).toISOString()
+    await supabase
+      .from('ota_accounts')
+      .update({ access_token: token, access_token_expires_at: expiresAt })
+      .eq('id', account.id)
+    return { token }
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e)
+    return {
+      token: null,
+      error: `Beds24の連携（Refresh Token）が無効になっています。設定 → サイトコントローラー連携 から、書き込みスコープ付きの invite code を再登録してください。（Beds24の応答：${detail}）`,
+    }
+  }
 }
 
 /**
@@ -52,7 +62,7 @@ export async function resolveBeds24Token(
   userId: string,
   facility: FacilityLike,
   purpose: 'read' | 'write'
-): Promise<{ token: string | null; source: 'refresh' | 'longlife' | null }> {
+): Promise<{ token: string | null; source: 'refresh' | 'longlife' | null; error?: string }> {
   if (facility.ota_account_id) {
     const { data: account } = await supabase
       .from('ota_accounts')
@@ -62,8 +72,11 @@ export async function resolveBeds24Token(
     if (account) {
       if (purpose === 'read' && account.api_key) return { token: account.api_key, source: 'longlife' }
       const access = await getBeds24AccessTokenFromAccount(supabase, account as Beds24AccountRow)
-      if (access) return { token: access, source: 'refresh' }
+      if (access.token) return { token: access.token, source: 'refresh' }
+      // 書き込みはLong Life Tokenでは行えないため、失効の理由をそのまま返す
+      if (access.error && purpose === 'write') return { token: null, source: null, error: access.error }
       if (account.api_key) return { token: account.api_key, source: 'longlife' }
+      if (access.error) return { token: null, source: null, error: access.error }
     }
   }
 

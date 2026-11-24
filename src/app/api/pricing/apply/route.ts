@@ -28,8 +28,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'この操作を行う権限がありません' }, { status: 403 })
   }
 
-  const { token, source } = await resolveBeds24Token(supabase, user.id, facility, 'write')
-  if (!token) return NextResponse.json({ error: 'Beds24のトークンが設定されていません' }, { status: 400 })
+  const { token, source, error: tokenError } = await resolveBeds24Token(supabase, user.id, facility, 'write')
+  if (!token) {
+    return NextResponse.json(
+      { error: tokenError ?? 'Beds24のトークンが設定されていません' },
+      { status: 400 },
+    )
+  }
   if (source !== 'refresh') {
     return NextResponse.json({
       error: '価格の更新には書き込み権限が必要です。設定 → サイトコントローラー連携で、write:inventory スコープを含む invite code から「Refresh Token」を設定してください（読み取り専用のLong Life Tokenでは更新できません）。',
